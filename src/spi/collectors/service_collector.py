@@ -46,8 +46,9 @@ class ServiceCollector:
 
         try:
             # Use PowerShell Get-CimInstance (read-only) to list services
-            # with their PIDs — much more reliable than parsing sc output.
+            # with their PIDs — specify UTF-8 encoding so description strings don't crash
             ps_cmd = (
+                "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
                 "Get-CimInstance Win32_Service | "
                 "Select-Object Name, DisplayName, State, StartMode, ProcessId, Description | "
                 "ConvertTo-Json -Compress"
@@ -55,17 +56,18 @@ class ServiceCollector:
             result = subprocess.run(
                 ["powershell", "-NoProfile", "-Command", ps_cmd],
                 capture_output=True,
-                text=True,
+                text=False,
                 timeout=30,
                 creationflags=subprocess.CREATE_NO_WINDOW if hasattr(subprocess, "CREATE_NO_WINDOW") else 0,
             )
             if result.returncode != 0:
-                msg = f"PowerShell service query failed (rc={result.returncode}): {result.stderr[:500]}"
+                stderr_text = result.stderr.decode("utf-8", errors="replace") if result.stderr else ""
+                msg = f"PowerShell service query failed (rc={result.returncode}): {stderr_text[:500]}"
                 logger.warning(msg)
                 self._errors.append(msg)
                 return
 
-            raw = result.stdout.strip()
+            raw = result.stdout.decode("utf-8", errors="replace").strip() if result.stdout else ""
             if not raw:
                 self._errors.append("PowerShell service query returned empty output")
                 return
